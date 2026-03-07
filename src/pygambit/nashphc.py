@@ -14,6 +14,55 @@ import typing
 import pygambit as gbt
 import pygambit.util as util
 
+from abc import ABC, abstractmethod
+import typing
+
+class PolynomialSystemSolver(ABC):
+    """
+    Abstract base class for external polynomial equation solvers.
+    Defines the standard 4-step pipeline for solving games via external tools.
+    """
+
+    def solve(self, support: gbt.StrategySupportProfile, game: gbt.Game, maxregret: float, negtol: float) -> list[gbt.MixedStrategyProfileDouble]:
+        """Main orchestration pipeline."""
+        # Step 1: Formulate the system of equations
+        equations = self.formulate(support)
+
+        # Step 2: Serialise that system to the file format required by the solver
+        serialized_input = self.serialize(equations)
+
+        # Step 3: Call the solver
+        raw_output = self.call_solver(serialized_input)
+
+        # Step 4: Parse the output and map back into Gambit objects
+        profiles = self.parse_and_map(raw_output, game)
+
+        # Filter for actual Nash equilibria
+        return [p for p in profiles if self._is_nash(p, maxregret, negtol)]
+
+    @abstractmethod
+    def formulate(self, support: gbt.StrategySupportProfile) -> list[str]:
+        pass
+
+    @abstractmethod
+    def serialize(self, equations: list[str]) -> str:
+        pass
+
+    @abstractmethod
+    def call_solver(self, serialized_input: str) -> str:
+        pass
+
+    @abstractmethod
+    def parse_and_map(self, raw_output: str, game: gbt.Game) -> list[gbt.MixedStrategyProfileDouble]:
+        pass
+
+    def _is_nash(self, profile: gbt.MixedStrategyProfile, maxregret: float, negtol: float) -> bool:
+        """Check if the profile is an (approximate) Nash equilibrium."""
+        for player in profile.game.players:
+            for strategy in player.strategies:
+                if profile[strategy] < -negtol:
+                    return False
+        return profile.max_regret() < maxregret
 
 def _process_phc_output(output: str) -> list[dict]:
     """Parse the output file from a run of PHC pack and produce a list of dictionaries,
